@@ -444,7 +444,7 @@ function cookieOptions(config: AppConfig, expiresAt: number) {
   return {
     path: "/",
     httpOnly: true,
-    secure: config.nodeEnv === "production",
+    secure: new URL(config.publicOrigin).protocol === "https:",
     sameSite: "lax" as const,
     expires: new Date(expiresAt),
   };
@@ -465,9 +465,20 @@ function enforceSameOrigin(request: FastifyRequest, config: AppConfig): void {
       candidate === normalizedOrigin ||
       (config.nodeEnv === "development" && equivalentLoopbackOrigins(candidate, normalizedOrigin)),
   );
-  if (!accepted) {
+  if (!accepted && !originMatchesRequestHost(normalizedOrigin, request.headers.host)) {
     request.log.warn({ origin: normalizedOrigin }, "request origin rejected");
     throw new AppError(403, "FORBIDDEN", "The request origin is not allowed.");
+  }
+}
+
+function originMatchesRequestHost(origin: string, requestHost: string | undefined): boolean {
+  if (!requestHost) return false;
+  try {
+    const parsedOrigin = new URL(origin);
+    const parsedRequestHost = new URL(`${parsedOrigin.protocol}//${requestHost}`);
+    return parsedOrigin.host.toLowerCase() === parsedRequestHost.host.toLowerCase();
+  } catch {
+    return false;
   }
 }
 

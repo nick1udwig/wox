@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config";
 import { classifyInteraction } from "../src/domain/classification";
 import { weightedLength } from "../src/domain/characters";
 import { parsePostId } from "../src/domain/post-url";
+import { parsePipedPin } from "../src/security/pin-input";
 import {
   createReplyTargetToken,
   decryptSecret,
@@ -23,6 +25,19 @@ describe("X post URL parser", () => {
     "https://x.com/alice",
     "12345678901234567890",
   ])("rejects %s", (input) => expect(() => parsePostId(input)).toThrow());
+});
+
+describe("server defaults", () => {
+  it("listens on all interfaces unless WOX_HOST is set", () => {
+    const config = loadConfig({ NODE_ENV: "test", WOX_PUBLIC_ORIGIN: "http://localhost:3000" });
+    expect(config.host).toBe("0.0.0.0");
+  });
+});
+
+describe("PIN command input", () => {
+  it("parses a piped PIN and confirmation that arrive together", () => {
+    expect(parsePipedPin("123456\n123456\n")).toEqual({ pin: "123456", confirmation: "123456" });
+  });
 });
 
 describe("weighted character count", () => {
@@ -86,4 +101,3 @@ describe("secret and reply-target protection", () => {
     expect(verifyReplyTargetToken(`${token}x`, key, 1_000)).toBeNull();
   });
 });
-

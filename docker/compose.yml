@@ -11,7 +11,7 @@ services:
       WOX_PORT: 3000
       WOX_DATABASE_PATH: /data/wox.sqlite
     ports:
-      - "127.0.0.1:3000:3000"
+      - "0.0.0.0:3000:3000"
     volumes:
       - wox-data:/data
     stop_grace_period: 20s

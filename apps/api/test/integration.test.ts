@@ -111,14 +111,14 @@ describe("database and local security lifecycle", () => {
     expect(loadConfig({ NODE_ENV: "test" }).xMode).toBe("real");
   });
 
-  it("requires an HTTPS public origin in production", () => {
-    expect(() =>
+  it("allows an HTTP public origin for a private-network production install", () => {
+    expect(
       loadConfig({
         NODE_ENV: "production",
-        WOX_PUBLIC_ORIGIN: "http://localhost:3000",
+        WOX_PUBLIC_ORIGIN: "http://wox-host:3000",
         WOX_TOKEN_KEY: "11".repeat(32),
-      }),
-    ).toThrow("WOX_PUBLIC_ORIGIN must use HTTPS in production");
+      }).publicOrigin,
+    ).toBe("http://wox-host:3000");
   });
 
   it("applies every migration and deduplicates activity by event and post", () =>

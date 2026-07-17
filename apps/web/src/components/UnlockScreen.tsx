@@ -34,7 +34,7 @@ export function UnlockScreen({ setupRequired, onUnlocked }: { setupRequired: boo
             <div>
               <strong>First-run setup is required</strong>
               <p>
-                On the server, run <code>pnpm setup-pin</code>, then return here to unlock.
+                On the server, run <code>wox setup-pin</code> (or <code>pnpm setup-pin</code> from a source checkout), then return here to unlock.
               </p>
             </div>
           </div>
@@ -66,4 +66,3 @@ export function UnlockScreen({ setupRequired, onUnlocked }: { setupRequired: boo
     </main>
   );
 }
-

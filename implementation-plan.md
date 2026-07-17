@@ -643,10 +643,10 @@ Offline behavior:
 Recommended production shape:
 
 ```text
-Tailscale Serve HTTPS
-        │
+Tailnet client
+        │ HTTP over the encrypted tailnet
         ▼
-127.0.0.1:<port>
+0.0.0.0:<port>
 Fastify API + compiled Vite assets
         │
         ├── SQLite persistent volume
@@ -654,9 +654,9 @@ Fastify API + compiled Vite assets
 ```
 
 * Single Docker container or systemd service.
-* Bind application server to loopback.
-* Tailscale Serve provides tailnet HTTPS.
-* Register the exact Tailscale HTTPS callback URL in the X developer app.
+* Bind the application server to all interfaces, including an existing Tailscale interface.
+* Access the server directly through its tailnet IP or MagicDNS name.
+* Register the exact configured callback URL in the X developer app.
 * Validate that callback URL during the initial API spike.
 * Daily SQLite backup.
 * Graceful shutdown checkpoints stream and sync state.
@@ -761,7 +761,7 @@ Fastify API + compiled Vite assets
 ### Phase 6 — Operations and hardening
 
 * Docker/systemd packaging.
-* Tailscale Serve configuration.
+* Direct tailnet access configuration.
 * Health and diagnostics.
 * Backup/restore commands.
 * Stream recovery.

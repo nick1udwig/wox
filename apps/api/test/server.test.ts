@@ -201,4 +201,64 @@ describe("Fastify application", () => {
       await developmentApp.close();
     }
   });
+
+  it("supports direct HTTP access through any bound host interface", async () => {
+    const directApp = await buildApp({
+      config: {
+        ...config,
+        nodeEnv: "production",
+        publicOrigin: "http://configured-host:3000",
+        xRedirectUri: "http://configured-host:3000/api/x/connect/callback",
+      },
+      database: openDatabase(":memory:"),
+      startWorker: false,
+      logger: false,
+      webRoot: "/nonexistent",
+    });
+    try {
+      await directApp.wox.sessions.setInitialPin("123456");
+      const unlocked = await directApp.inject({
+        method: "POST",
+        url: "/api/auth/unlock",
+        headers: {
+          host: "100.100.100.100:3000",
+          origin: "http://100.100.100.100:3000",
+          "sec-fetch-site": "same-origin",
+        },
+        payload: { pin: "123456" },
+      });
+      expect(unlocked.statusCode).toBe(200);
+      expect(unlocked.headers["set-cookie"]).not.toMatch(/;\s*Secure/i);
+    } finally {
+      await directApp.close();
+    }
+  });
+
+  it("keeps session cookies secure when the configured origin uses HTTPS", async () => {
+    const httpsApp = await buildApp({
+      config: {
+        ...config,
+        nodeEnv: "production",
+        publicOrigin: "https://wox.example.test",
+        xRedirectUri: "https://wox.example.test/api/x/connect/callback",
+      },
+      database: openDatabase(":memory:"),
+      startWorker: false,
+      logger: false,
+      webRoot: "/nonexistent",
+    });
+    try {
+      await httpsApp.wox.sessions.setInitialPin("123456");
+      const unlocked = await httpsApp.inject({
+        method: "POST",
+        url: "/api/auth/unlock",
+        headers: { host: "wox.example.test", origin: "https://wox.example.test" },
+        payload: { pin: "123456" },
+      });
+      expect(unlocked.statusCode).toBe(200);
+      expect(unlocked.headers["set-cookie"]).toMatch(/;\s*Secure/i);
+    } finally {
+      await httpsApp.close();
+    }
+  });
 });

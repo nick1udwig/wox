@@ -5,7 +5,7 @@ import { z } from "zod";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  WOX_HOST: z.string().default("127.0.0.1"),
+  WOX_HOST: z.string().default("0.0.0.0"),
   WOX_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   WOX_DATABASE_PATH: z.string().default("./data/wox.sqlite"),
   WOX_PUBLIC_ORIGIN: z.string().url().default("http://localhost:3000"),
@@ -67,9 +67,6 @@ export function loadConfig(environment?: NodeJS.ProcessEnv): AppConfig {
   if (!environment) loadNearestEnvFile();
   environment ??= process.env;
   const env = envSchema.parse(environment);
-  if (env.NODE_ENV === "production" && new URL(env.WOX_PUBLIC_ORIGIN).protocol !== "https:") {
-    throw new Error("WOX_PUBLIC_ORIGIN must use HTTPS in production");
-  }
   let key: Buffer;
   if (env.WOX_TOKEN_KEY) {
     key = decodeKey(env.WOX_TOKEN_KEY);

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+die() {
+  printf 'wox: %s\n' "$*" >&2
+  exit 1
+}
+
+self_path="$(readlink -f "${BASH_SOURCE[0]}")"
+release_dir="$(cd "$(dirname "$self_path")/.." && pwd -P)"
+install_dir="$(cd "$release_dir/../.." && pwd -P)"
+mode_file="$install_dir/install-mode"
+config_path_file="$install_dir/config-path"
+
+[[ -r "$mode_file" ]] || die "installation metadata is missing; reinstall wox"
+[[ -r "$config_path_file" ]] || die "configuration metadata is missing; reinstall wox"
+
+install_mode="$(<"$mode_file")"
+config_file="$(<"$config_path_file")"
+current_dir="$install_dir/current"
+node_bin="$current_dir/node/bin/node"
+app_dir="$current_dir/app"
+
+[[ -x "$node_bin" ]] || die "bundled Node runtime not found at $node_bin"
+if [[ "$install_mode" != "systemd" || "$(id -u)" -eq 0 || "$(id -un)" == "wox" ]]; then
+  [[ -r "$config_file" ]] || die "configuration file not found or unreadable at $config_file"
+fi
+
+run_script() {
+  local script_path="$1"
+  shift
+  cd "$app_dir"
+  exec "$node_bin" --env-file="$config_file" "$script_path" "$@"
+}
+
+run_as_service_user() {
+  local script_path="$1"
+  shift
+  if [[ "$install_mode" != "systemd" || "$(id -un)" == "wox" ]]; then
+    run_script "$script_path" "$@"
+  fi
+
+  local -a command=(
+    "$node_bin"
+    "--env-file=$config_file"
+    "$script_path"
+    "$@"
+  )
+  cd "$app_dir"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    exec runuser -u wox -- "${command[@]}"
+  fi
+  command -v sudo >/dev/null 2>&1 || die "sudo is required for this system install"
+  exec sudo -u wox -- "${command[@]}"
+}
+
+systemctl_command() {
+  [[ "$install_mode" == "systemd" ]] || die "this wox install is not managed by systemd"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    exec systemctl "$@" wox.service
+  fi
+  command -v sudo >/dev/null 2>&1 || die "sudo is required to control wox.service"
+  exec sudo systemctl "$@" wox.service
+}
+
+show_help() {
+  cat <<'EOF'
+Usage: wox [command]
+
+Commands:
+  serve             Run the server in the foreground
+  setup-pin         Configure the initial PIN
+  backup [DIR]      Back up the SQLite database
+  restore FILE --confirm
+                    Restore a backup while the server is stopped
+  start             Start the systemd service
+  stop              Stop the systemd service
+  restart           Restart the systemd service
+  status            Show service or health status
+  logs              Follow systemd logs
+  config            Print the configuration file path
+  version           Print the installed version
+  help              Show this help
+
+With a user-local install, running `wox` without a command starts the server.
+With a systemd install, running `wox` without a command shows service status.
+EOF
+}
+
+command_name="${1:-}"
+if [[ -z "$command_name" ]]; then
+  if [[ "$install_mode" == "systemd" ]]; then
+    command_name="status"
+  else
+    command_name="serve"
+  fi
+else
+  shift
+fi
+
+case "$command_name" in
+  serve|run)
+    run_as_service_user "$app_dir/dist/src/index.js" "$@"
+    ;;
+  setup-pin)
+    run_as_service_user "$app_dir/dist/scripts/setup-pin.js" "$@"
+    ;;
+  backup)
+    if [[ $# -eq 0 ]]; then
+      data_dir="$(<"$install_dir/data-path")"
+      set -- "$data_dir/backups"
+    fi
+    run_as_service_user "$app_dir/dist/scripts/backup.js" "$@"
+    ;;
+  restore)
+    run_as_service_user "$app_dir/dist/scripts/restore.js" "$@"
+    ;;
+  start)
+    systemctl_command start
+    ;;
+  stop)
+    systemctl_command stop
+    ;;
+  restart)
+    systemctl_command restart
+    ;;
+  status)
+    if [[ "$install_mode" == "systemd" ]]; then
+      exec systemctl status --no-pager wox.service
+    fi
+    "$node_bin" --env-file="$config_file" -e \
+      'const p=process.env.WOX_PORT||"3000"; fetch(`http://127.0.0.1:${p}/api/health`).then(async r=>{console.log(JSON.stringify(await r.json(),null,2));process.exit(r.ok?0:1)}).catch(e=>{console.error(`wox is not reachable: ${e.message}`);process.exit(1)})'
+    ;;
+  logs)
+    [[ "$install_mode" == "systemd" ]] || die "logs are written to the foreground terminal for this install"
+    exec journalctl -u wox.service -f
+    ;;
+  config)
+    printf '%s\n' "$config_file"
+    ;;
+  version)
+    "$node_bin" -e 'const p=require(process.argv[1]); console.log(p.version)' "$app_dir/package.json"
+    ;;
+  help|-h|--help)
+    show_help
+    ;;
+  *)
+    die "unknown command '$command_name' (run 'wox help')"
+    ;;
+esac

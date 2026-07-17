@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { loadConfig } from "../src/config";
 import { openDatabase } from "../src/db/client";
+import { parsePipedPin } from "../src/security/pin-input";
 import { SessionService } from "../src/security/sessions";
 
 const config = loadConfig();
@@ -14,10 +15,25 @@ try {
     process.exitCode = 1;
   } else {
     const fromEnvironment = process.env.WOX_NEW_PIN;
-    const reader = fromEnvironment ? null : createInterface({ input: stdin, output: stdout });
-    const pin = fromEnvironment ?? (await reader!.question("New PIN (input is visible): "));
-    const confirmation = fromEnvironment ?? (await reader!.question("Confirm PIN: "));
-    reader?.close();
+    let pin: string;
+    let confirmation: string;
+    if (fromEnvironment) {
+      pin = fromEnvironment;
+      confirmation = fromEnvironment;
+    } else if (!stdin.isTTY) {
+      stdin.setEncoding("utf8");
+      let pipedInput = "";
+      for await (const chunk of stdin) pipedInput += chunk;
+      ({ pin, confirmation } = parsePipedPin(pipedInput));
+    } else {
+      const reader = createInterface({ input: stdin, output: stdout });
+      try {
+        pin = await reader.question("New PIN (input is visible): ");
+        confirmation = await reader.question("Confirm PIN: ");
+      } finally {
+        reader.close();
+      }
+    }
     if (pin !== confirmation) throw new Error("PINs do not match");
     await sessions.setInitialPin(pin);
     process.stdout.write("PIN configured. WOX_NEW_PIN was not stored.\n");
@@ -25,4 +41,3 @@ try {
 } finally {
   database.close();
 }
-

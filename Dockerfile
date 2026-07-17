@@ -19,7 +19,7 @@ RUN pnpm --filter @wox/api deploy --prod --legacy /out/api
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production \
-    WOX_HOST=127.0.0.1 \
+    WOX_HOST=0.0.0.0 \
     WOX_PORT=3000 \
     WOX_DATABASE_PATH=/data/wox.sqlite
 WORKDIR /app
