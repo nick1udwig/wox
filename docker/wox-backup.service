@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up the wox SQLite database
+After=wox.service
+
+[Service]
+Type=oneshot
+User=wox
+Group=wox
+WorkingDirectory=/opt/wox
+EnvironmentFile=/etc/wox.env
+ExecStart=/usr/bin/node /opt/wox/apps/api/dist/scripts/backup.js /var/lib/wox/backups
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wox

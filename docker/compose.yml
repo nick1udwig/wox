@@ -1,0 +1,25 @@
+services:
+  wox:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ${WOX_ENV_FILE:-../.env}
+    environment:
+      WOX_HOST: 0.0.0.0
+      WOX_PORT: 3000
+      WOX_DATABASE_PATH: /data/wox.sqlite
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - wox-data:/data
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  wox-data:

@@ -1,0 +1,24 @@
+[Unit]
+Description=wox — write-only X
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wox
+Group=wox
+WorkingDirectory=/opt/wox
+EnvironmentFile=/etc/wox.env
+ExecStart=/usr/bin/node /opt/wox/apps/api/dist/src/index.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=25s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wox
+
+[Install]
+WantedBy=multi-user.target

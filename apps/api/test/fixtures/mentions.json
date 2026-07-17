@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "id": "1900000000000000002",
+      "text": "@fixture_operator A sanitized mention.",
+      "author_id": "200000000000000002",
+      "created_at": "2026-07-14T17:04:00.000Z",
+      "in_reply_to_user_id": "100000000000000001",
+      "referenced_tweets": [
+        { "type": "replied_to", "id": "1900000000000000001" }
+      ]
+    }
+  ],
+  "meta": { "result_count": 1 }
+}
+

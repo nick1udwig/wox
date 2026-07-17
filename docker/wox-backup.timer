@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the daily wox SQLite backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30m
+Unit=wox-backup.service
+
+[Install]
+WantedBy=timers.target

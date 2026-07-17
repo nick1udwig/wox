@@ -1,0 +1,113 @@
+# wox
+
+Wox is a single-operator, installable X client built around a hard constraint: it can write, show interactions addressed to the connected account, and open one explicitly requested post, but it cannot fetch a home feed, profile timeline, or search results.
+
+The repository implements the product in [`implementation-plan.md`](./implementation-plan.md): a React/Vite PWA, a Fastify API, SQLite persistence, PIN sessions, encrypted OAuth tokens, the official X TypeScript SDK behind a narrow gateway, hybrid mention reconciliation/activity streaming, and fixture-backed tests.
+
+## Try it locally
+
+Requirements: Node 20.19 or newer (Node 22 is used in production), pnpm 10, and a 32-byte encryption key.
+
+```sh
+cp .env.example .env
+openssl rand -base64 32
+```
+
+Paste that generated value into `WOX_TOKEN_KEY` in `.env`, then:
+
+```sh
+chmod 600 .env
+pnpm install
+pnpm setup-pin
+pnpm dev
+```
+
+Open `http://127.0.0.1:5173`. Real OAuth is the default. Before connecting, set `X_CLIENT_ID` and register the exact `X_REDIRECT_URI` from `.env` in the X Developer Console. For a deterministic offline demo, explicitly set `WOX_X_MODE=fixture`; that mode never contacts X.
+
+For a non-interactive initial PIN setup, provide `WOX_NEW_PIN` only to the setup process. Avoid putting a real PIN into shell history.
+
+## Connect a real X account
+
+Create an OAuth 2.0 application in the X Developer Console and configure:
+
+```dotenv
+NODE_ENV=production
+WOX_X_MODE=real
+WOX_PUBLIC_ORIGIN=https://your-exact-origin.example
+X_CLIENT_ID=...
+X_CLIENT_SECRET=...
+X_REDIRECT_URI=https://your-exact-origin.example/api/x/connect/callback
+```
+
+The requested scopes are `tweet.read users.read tweet.write media.write offline.access`. Public OAuth clients can omit `X_CLIENT_SECRET`; confidential clients should set it. The callback URI must match the Developer Console exactly. Accounts connected before media support was added must reconnect once to grant `media.write`.
+
+The composer accepts up to four JPG/PNG/WebP images, one GIF, or one MP4/WebM/QuickTime video. Attachments remain in the browser draft until Post is pressed, then the API streams them through X's chunked media upload flow. Media-only posts and eligible replies are supported.
+
+Wox is intentionally locked to self-serve access. A pasted post remains viewable, but its composer is disabled unless it mentioned the connected account or quoted one of its posts. Inbox interactions remain replyable. There is no Enterprise policy override.
+
+The compile/fixture capability matrix and the remaining live-account checks are recorded in [`docs/x-capability-matrix.md`](./docs/x-capability-matrix.md).
+
+## Commands
+
+```sh
+pnpm typecheck            # TypeScript across every workspace
+pnpm test                 # Unit, integration, architecture, and UI utility tests
+pnpm build                # Contracts, PWA, and API production bundles
+pnpm check                # All of the above
+pnpm db:migrate           # Explicit migration run (startup also migrates)
+pnpm backup ./backups     # SQLite online backup
+pnpm restore FILE --confirm  # Restore while wox is stopped
+```
+
+## Production
+
+The application server serves the compiled PWA and API from the same origin. It binds to `127.0.0.1` unless configured otherwise.
+
+```sh
+pnpm build
+NODE_ENV=production pnpm --filter @wox/api start
+```
+
+Or build the container:
+
+```sh
+docker compose -f docker/compose.yml up --build -d
+```
+
+The compose port is loopback-only. [`docker/tailscale-serve.md`](./docker/tailscale-serve.md) describes the intended tailnet HTTPS setup; [`docker/wox.service`](./docker/wox.service) is a hardened systemd unit template.
+
+Back up SQLite daily. A restore replaces the database and must be run while the server is stopped. `WOX_TOKEN_KEY` is not stored in SQLite, so back it up separately: losing it makes persisted X tokens undecryptable.
+
+For systemd installs, copy [`docker/wox-backup.service`](./docker/wox-backup.service) and [`docker/wox-backup.timer`](./docker/wox-backup.timer), then enable the timer with `systemctl enable --now wox-backup.timer`. Container installs can invoke the same online backup inside the running service:
+
+```sh
+docker compose -f docker/compose.yml exec wox node dist/scripts/backup.js /data/backups
+```
+
+The Compose service rotates JSON logs at 10 MB with three retained files; systemd deployments use journald’s configured retention.
+
+## Security model
+
+- Tailnet or equivalent private-network membership is the primary network boundary.
+- The local PIN is Argon2id-hashed and unlock failures are rate-limited with increasing delay.
+- Browser sessions are opaque cookies; only SHA-256 token hashes are stored.
+- X access/refresh tokens and PKCE verifiers use AES-256-GCM with purpose-bound associated data.
+- OAuth state is hashed and tied to the unlocked local session.
+- Mutations reject cross-site origins; production cookies are `HttpOnly`, `Secure`, and `SameSite=Lax`.
+- API responses use `no-store`; the service worker caches only the application shell and static assets.
+- Logs and diagnostics exclude PINs, OAuth codes, tokens, and post bodies.
+- A CI architecture test rejects feed/search/profile-timeline SDK calls.
+
+Explicit post lookups receive a time-limited `explicit-lookup` access reason. Context is limited to direct parents (maximum four) and a directly quoted post. Reply-target tokens bind an eligible explicit lookup to its unlocked session and expire after 15 minutes.
+
+## Repository layout
+
+```text
+apps/web              React/Vite PWA
+apps/api              Fastify API, domain services, X gateway, worker
+packages/contracts    Shared Zod schemas and TypeScript contracts
+packages/ui           Small shared UI primitives
+packages/config       Shared TypeScript configuration package
+migrations            SQLite schema migrations
+docker                Compose, systemd, and Tailscale deployment notes
+```

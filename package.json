@@ -1,0 +1,23 @@
+{
+  "name": "wox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A write-only X client for one local operator",
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "pnpm --filter @wox/contracts build && pnpm --filter @wox/web build && pnpm --filter @wox/api build",
+    "dev": "pnpm --parallel --filter @wox/api --filter @wox/web dev",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm build && pnpm --filter @wox/api e2e:prepare && pnpm --filter @wox/web test:e2e",
+    "test:coverage": "pnpm -r --if-present test:coverage",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "setup-pin": "pnpm --filter @wox/api setup-pin",
+    "db:migrate": "pnpm --filter @wox/api db:migrate",
+    "backup": "pnpm --filter @wox/api backup",
+    "restore": "pnpm --filter @wox/api restore",
+    "check": "pnpm typecheck && pnpm test && pnpm build"
+  }
+}

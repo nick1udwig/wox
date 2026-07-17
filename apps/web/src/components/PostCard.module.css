@@ -1,0 +1,151 @@
+.card {
+  position: relative;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.compact {
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  box-shadow: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-deep);
+}
+
+.avatarFallback {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.author {
+  min-width: 0;
+  flex: 1;
+}
+
+.author strong,
+.author span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.author strong {
+  color: var(--text);
+  font-size: 0.94rem;
+  font-weight: 680;
+}
+
+.author span {
+  margin-top: 1px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.timestamp {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  text-decoration: none;
+}
+
+.timestamp:hover {
+  color: var(--accent-strong);
+}
+
+.text {
+  margin: 17px 0 0;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.compact .text {
+  margin-top: 12px;
+  font-size: 0.91rem;
+  line-height: 1.5;
+}
+
+.text a {
+  color: var(--accent-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.mediaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--surface-deep);
+}
+
+.mediaGrid:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+
+.mediaGrid img,
+.mediaGrid video {
+  width: 100%;
+  max-height: 420px;
+  min-height: 160px;
+  object-fit: cover;
+}
+
+.mediaPlaceholder {
+  display: grid;
+  min-height: 160px;
+  padding: 22px;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  text-align: center;
+  font-size: 0.76rem;
+}
+
+.mediaPlaceholder svg {
+  width: 25px;
+  height: 25px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 17px;
+    border-radius: 16px;
+  }
+}
