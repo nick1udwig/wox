@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the wox SQLite database
+After=wox.service
+
+[Service]
+Type=oneshot
+ExecStart=@WOX_COMMAND@ backup
+UMask=0077
+NoNewPrivileges=true

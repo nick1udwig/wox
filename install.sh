@@ -12,10 +12,13 @@ workspace=""
 runtime_dir=""
 source_dir=""
 install_mode=""
+service_scope="none"
+user_service_requested=false
 install_root=""
 config_file=""
 data_dir=""
 bin_dir=""
+systemd_user_dir=""
 
 say() {
   printf '\n\033[1;34m==>\033[0m %s\n' "$*"
@@ -74,8 +77,14 @@ as_root() {
     "$@"
     return
   fi
-  command -v sudo >/dev/null 2>&1 || die "sudo is required for this privileged operation"
-  sudo "$@"
+  command -v sudo >/dev/null 2>&1 || die "this system-wide install requires root or pre-authorized sudo"
+  sudo -n -- "$@"
+}
+
+can_run_as_root_without_prompt() {
+  [[ "$(id -u)" -eq 0 ]] || {
+    command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1
+  }
 }
 
 choose_install_mode() {
@@ -84,8 +93,7 @@ choose_install_mode() {
       install_mode="$WOX_INSTALL_MODE"
       ;;
     '')
-      if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
-        confirm "Install wox as a systemd service (recommended)?" yes; then
+      if [[ "$(id -u)" -eq 0 ]]; then
         install_mode="systemd"
       else
         install_mode="user"
@@ -97,6 +105,14 @@ choose_install_mode() {
   esac
 
   if [[ "$install_mode" == "systemd" ]]; then
+    if ! can_run_as_root_without_prompt; then
+      warn "System-wide installation was requested, but root access is not already available."
+      warn "Continuing with a user-local installation; the installer will not prompt for sudo."
+      install_mode="user"
+    fi
+  fi
+
+  if [[ "$install_mode" == "systemd" ]]; then
     for command_name in getent useradd runuser systemctl tee; do
       need_command "$command_name"
     done
@@ -104,7 +120,7 @@ choose_install_mode() {
     config_file="/etc/wox/wox.env"
     data_dir="/var/lib/wox"
     bin_dir="/usr/local/bin"
-    as_root true
+    service_scope="system"
   else
     if [[ "$(id -u)" -eq 0 && -z "${WOX_INSTALL_ROOT:-}" ]]; then
       die "run without sudo for a user-local install, or set WOX_INSTALL_ROOT explicitly"
@@ -116,6 +132,38 @@ choose_install_mode() {
     data_dir="${WOX_DATA_DIR:-$data_home/wox/data}"
     bin_dir="${WOX_BIN_DIR:-$HOME/.local/bin}"
   fi
+}
+
+choose_user_service() {
+  [[ "$install_mode" == "user" ]] || return 0
+
+  local preference="${WOX_USER_SERVICE:-auto}"
+  case "$preference" in
+    yes|1|true)
+      ;;
+    no|0|false)
+      return 0
+      ;;
+    auto)
+      ;;
+    *)
+      die "WOX_USER_SERVICE must be 'auto', 'yes', or 'no'"
+      ;;
+  esac
+
+  if ! command -v systemctl >/dev/null 2>&1 || [[ ! -d /run/systemd/system ]]; then
+    warn "systemd is not running; continuing with a foreground user install."
+    return 0
+  fi
+
+  if [[ "$preference" == "auto" ]] && \
+    ! confirm "Set up wox as a systemd user service (no sudo required)?" yes; then
+    return 0
+  fi
+  user_service_requested=true
+
+  local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+  systemd_user_dir="${WOX_SYSTEMD_USER_DIR:-$config_home/systemd/user}"
 }
 
 prepare_workspace() {
@@ -280,9 +328,10 @@ install_release() {
     as_root cp -a "$workspace/release" "$release_target"
     as_root chown -R root:root "$release_target"
     printf 'systemd\n' | as_root tee "$install_root/install-mode" >/dev/null
+    printf 'system\n' | as_root tee "$install_root/service-scope" >/dev/null
     printf '%s\n' "$config_file" | as_root tee "$install_root/config-path" >/dev/null
     printf '%s\n' "$data_dir" | as_root tee "$install_root/data-path" >/dev/null
-    as_root chmod 0644 "$install_root/install-mode" "$install_root/config-path" "$install_root/data-path"
+    as_root chmod 0644 "$install_root/install-mode" "$install_root/service-scope" "$install_root/config-path" "$install_root/data-path"
     as_root ln -s "releases/$release_id" "$temporary_link"
     as_root mv -Tf "$temporary_link" "$install_root/current"
     as_root ln -sfn "$install_root/current/bin/wox" "$bin_dir/wox"
@@ -291,9 +340,10 @@ install_release() {
     install -d -m 0700 "$data_dir" "$data_dir/backups"
     cp -a "$workspace/release" "$release_target"
     printf 'user\n' >"$install_root/install-mode"
+    printf 'none\n' >"$install_root/service-scope"
     printf '%s\n' "$config_file" >"$install_root/config-path"
     printf '%s\n' "$data_dir" >"$install_root/data-path"
-    chmod 0644 "$install_root/install-mode" "$install_root/config-path" "$install_root/data-path"
+    chmod 0644 "$install_root/install-mode" "$install_root/service-scope" "$install_root/config-path" "$install_root/data-path"
     ln -s "releases/$release_id" "$temporary_link"
     mv -Tf "$temporary_link" "$install_root/current"
     ln -sfn "$install_root/current/bin/wox" "$bin_dir/wox"
@@ -301,13 +351,36 @@ install_release() {
 }
 
 install_systemd_units() {
-  [[ "$install_mode" == "systemd" ]] || return 0
-  say "Registering the systemd service"
-  as_root install -m 0644 "$source_dir/docker/wox.service" /etc/systemd/system/wox.service
-  as_root install -m 0644 "$source_dir/docker/wox-backup.service" /etc/systemd/system/wox-backup.service
-  as_root install -m 0644 "$source_dir/docker/wox-backup.timer" /etc/systemd/system/wox-backup.timer
-  as_root systemctl daemon-reload
-  as_root systemctl enable wox.service wox-backup.timer
+  if [[ "$install_mode" == "systemd" ]]; then
+    say "Registering the system-wide systemd service"
+    as_root install -m 0644 "$source_dir/docker/wox.service" /etc/systemd/system/wox.service
+    as_root install -m 0644 "$source_dir/docker/wox-backup.service" /etc/systemd/system/wox-backup.service
+    as_root install -m 0644 "$source_dir/docker/wox-backup.timer" /etc/systemd/system/wox-backup.timer
+    as_root systemctl daemon-reload
+    as_root systemctl enable wox.service wox-backup.timer
+    return 0
+  fi
+
+  [[ "$user_service_requested" == true ]] || return 0
+  say "Installing systemd user units"
+  install -d -m 0700 "$systemd_user_dir"
+
+  local template rendered unit_name
+  for unit_name in wox.service wox-backup.service wox-backup.timer; do
+    case "$unit_name" in
+      wox.service) template="$source_dir/docker/wox-user.service" ;;
+      wox-backup.service) template="$source_dir/docker/wox-user-backup.service" ;;
+      wox-backup.timer) template="$source_dir/docker/wox-backup.timer" ;;
+    esac
+    rendered="$workspace/$unit_name"
+    "$runtime_dir/bin/node" -e '
+      const fs = require("node:fs");
+      const [template, output, command] = process.argv.slice(1);
+      const source = fs.readFileSync(template, "utf8");
+      fs.writeFileSync(output, source.replaceAll("@WOX_COMMAND@", JSON.stringify(command)));
+    ' "$template" "$rendered" "$bin_dir/wox"
+    install -m 0644 "$rendered" "$systemd_user_dir/$unit_name"
+  done
 }
 
 setup_initial_pin() {
@@ -354,19 +427,56 @@ setup_initial_pin() {
 }
 
 start_service() {
-  [[ "$install_mode" == "systemd" ]] || return 0
-  say "Starting wox and its daily backup timer"
-  as_root systemctl restart wox.service
-  as_root systemctl start wox-backup.timer
+  if [[ "$install_mode" == "systemd" ]]; then
+    say "Starting wox and its daily backup timer"
+    as_root systemctl restart wox.service
+    as_root systemctl start wox-backup.timer
+    local attempt
+    for attempt in {1..10}; do
+      if as_root systemctl is-active --quiet wox.service; then
+        return
+      fi
+      sleep 1
+    done
+    as_root journalctl -u wox.service -n 30 --no-pager || true
+    die "wox.service did not start"
+  fi
+
+  [[ "$user_service_requested" == true ]] || return 0
+  say "Enabling the systemd user service and daily backup timer"
+
+  if ! systemctl --user daemon-reload; then
+    warn "The systemd user manager is not available; wox remains installed for foreground use."
+    warn "Run '$bin_dir/wox' to start it. No sudo access is needed."
+    return 0
+  fi
+  if ! systemctl --user enable --now wox.service wox-backup.timer; then
+    warn "The user service could not be enabled; wox remains installed for foreground use."
+    warn "Run '$bin_dir/wox' to start it. No sudo access is needed."
+    return 0
+  fi
+
+  service_scope="user"
+  printf 'user\n' >"$install_root/service-scope"
+
   local attempt
   for attempt in {1..10}; do
-    if as_root systemctl is-active --quiet wox.service; then
-      return
+    if systemctl --user is-active --quiet wox.service; then
+      break
     fi
     sleep 1
   done
-  as_root journalctl -u wox.service -n 30 --no-pager || true
-  die "wox.service did not start"
+  if ! systemctl --user is-active --quiet wox.service; then
+    journalctl --user -u wox.service -n 30 --no-pager || true
+    warn "wox.service was enabled but is not running; inspect it with '$bin_dir/wox status'."
+  fi
+
+  if command -v loginctl >/dev/null 2>&1 && \
+    [[ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" == "no" ]]; then
+    warn "This account does not have systemd lingering enabled."
+    warn "The service starts at login; an administrator can make it run across logout/reboot with:"
+    warn "  sudo loginctl enable-linger $(id -un)"
+  fi
 }
 
 ensure_user_path() {
@@ -395,9 +505,12 @@ print_summary() {
   callback="$public_origin/api/x/connect/callback"
 
   say "Wox is installed"
-  if [[ "$install_mode" == "systemd" ]]; then
+  if [[ "$service_scope" == "system" ]]; then
     printf 'Service:       systemctl status wox\n'
     printf 'Logs:          journalctl -u wox -f\n'
+  elif [[ "$service_scope" == "user" ]]; then
+    printf 'Service:       systemctl --user status wox\n'
+    printf 'Logs:          journalctl --user -u wox -f\n'
   else
     printf 'Run:           %s/wox\n' "$bin_dir"
   fi
@@ -418,6 +531,7 @@ main() {
     die "the installer requires a glibc-based Linux distribution; use the container deployment on musl/Alpine"
   fi
   choose_install_mode
+  choose_user_service
   prepare_workspace
   install_node_runtime
   fetch_source

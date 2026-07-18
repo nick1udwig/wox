@@ -1,0 +1,14 @@
+[Unit]
+Description=wox — write-only X
+
+[Service]
+Type=simple
+ExecStart=@WOX_COMMAND@ serve
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=25s
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

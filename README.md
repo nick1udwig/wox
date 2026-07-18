@@ -70,23 +70,26 @@ curl -fsSL https://raw.githubusercontent.com/nick1udwig/wox/master/install.sh | 
 The installer:
 
 - downloads and verifies a current Node 22 runtime, builds the pinned wox dependencies, and keeps that runtime private to wox;
-- offers to install wox as a hardened systemd service under a dedicated `wox` user, enabled on boot;
-- installs a daily SQLite backup timer with systemd;
+- installs wox under `~/.local/share/wox` with a `~/.local/bin/wox` command, without asking for sudo;
+- offers to enable wox and its daily SQLite backup as systemd user units (`systemctl --user`), also without sudo;
 - prompts for the initial wox PIN without putting it in shell history;
 - listens on `0.0.0.0:3000`, including any existing Tailscale network interface; and
-- installs a `wox` command in `/usr/local/bin` for system installs.
+- preserves a usable foreground `wox` command if systemd is declined or the user service manager is unavailable.
 
-If you decline systemd, wox is installed under `~/.local/share/wox` and `~/.local/bin/wox` runs the server in the foreground. The installer adds `~/.local/bin` to `~/.profile` when needed. Run `wox help` for PIN setup, backup, restore, status, logs, and service commands.
+The installer adds `~/.local/bin` to `~/.profile` when needed. Run `wox help` for PIN setup, backup, restore, status, logs, and service commands. A systemd user service starts with the user's service manager. On servers where it must start before login and remain running after logout, an administrator may also need to enable lingering with `sudo loginctl enable-linger <user>`; the installer reports this but never requests sudo itself.
 
 For unattended or local testing, installer choices can be set explicitly:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nick1udwig/wox/master/install.sh \
-  | WOX_INSTALL_MODE=user WOX_PUBLIC_ORIGIN=http://wox-host:3000 \
+  | WOX_INSTALL_MODE=user WOX_USER_SERVICE=no \
+    WOX_PUBLIC_ORIGIN=http://wox-host:3000 \
     WOX_NONINTERACTIVE=1 bash
 ```
 
-The system install keeps application releases in `/opt/wox`, configuration in `/etc/wox/wox.env`, and the database/backups in `/var/lib/wox`. Existing configuration and data are preserved on reinstall. Add `X_CLIENT_ID` and, for a confidential OAuth client, `X_CLIENT_SECRET` to the config; register the callback URL printed by the installer; then run `wox restart`.
+For an explicitly privileged, machine-wide service under a dedicated `wox` account, run the installer as root with `WOX_INSTALL_MODE=systemd`. That mode keeps releases in `/opt/wox`, configuration in `/etc/wox/wox.env`, the database/backups in `/var/lib/wox`, and the command in `/usr/local/bin`. A non-root request for this mode uses only already-authorized, non-interactive sudo; otherwise it falls back to the user-local install instead of aborting or prompting for a password.
+
+Existing configuration and data are preserved on reinstall. Add `X_CLIENT_ID` and, for a confidential OAuth client, `X_CLIENT_SECRET` to the config; register the callback URL printed by the installer; then run `wox restart` for a managed service (or stop and rerun the foreground process).
 
 The application listens on `0.0.0.0:3000`. If the server is already connected to a tailnet, open `http://<tailnet-ip>:3000` or `http://<magicdns-name>:3000` from another tailnet device. Wox does not install, configure, or proxy Tailscale. Because this also exposes port 3000 on other host interfaces allowed by the firewall, keep those networks private.
 
@@ -105,11 +108,11 @@ Or build the container:
 docker compose -f docker/compose.yml up --build -d
 ```
 
-Compose also publishes port 3000 on all host interfaces. [`docker/tailnet-access.md`](./docker/tailnet-access.md) describes direct tailnet access; [`docker/wox.service`](./docker/wox.service) is the hardened unit installed by the script.
+Compose also publishes port 3000 on all host interfaces. [`docker/tailnet-access.md`](./docker/tailnet-access.md) describes direct tailnet access; [`docker/wox-user.service`](./docker/wox-user.service) and [`docker/wox.service`](./docker/wox.service) are the user and system service templates installed by the script.
 
 Back up SQLite daily. A restore replaces the database and must be run while the server is stopped. `WOX_TOKEN_KEY` is not stored in SQLite, so back it up separately: losing it makes persisted X tokens undecryptable.
 
-The installer enables [`docker/wox-backup.service`](./docker/wox-backup.service) and [`docker/wox-backup.timer`](./docker/wox-backup.timer) automatically. Container installs can invoke the same online backup inside the running service:
+Managed installs enable the matching backup service and [`docker/wox-backup.timer`](./docker/wox-backup.timer) automatically. Container installs can invoke the same online backup inside the running service:
 
 ```sh
 docker compose -f docker/compose.yml exec wox node dist/scripts/backup.js /data/backups

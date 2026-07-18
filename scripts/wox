@@ -11,12 +11,20 @@ self_path="$(readlink -f "${BASH_SOURCE[0]}")"
 release_dir="$(cd "$(dirname "$self_path")/.." && pwd -P)"
 install_dir="$(cd "$release_dir/../.." && pwd -P)"
 mode_file="$install_dir/install-mode"
+service_scope_file="$install_dir/service-scope"
 config_path_file="$install_dir/config-path"
 
 [[ -r "$mode_file" ]] || die "installation metadata is missing; reinstall wox"
 [[ -r "$config_path_file" ]] || die "configuration metadata is missing; reinstall wox"
 
 install_mode="$(<"$mode_file")"
+if [[ -r "$service_scope_file" ]]; then
+  service_scope="$(<"$service_scope_file")"
+elif [[ "$install_mode" == "systemd" ]]; then
+  service_scope="system"
+else
+  service_scope="none"
+fi
 config_file="$(<"$config_path_file")"
 current_dir="$install_dir/current"
 node_bin="$current_dir/node/bin/node"
@@ -56,12 +64,24 @@ run_as_service_user() {
 }
 
 systemctl_command() {
-  [[ "$install_mode" == "systemd" ]] || die "this wox install is not managed by systemd"
-  if [[ "$(id -u)" -eq 0 ]]; then
-    exec systemctl "$@" wox.service
-  fi
-  command -v sudo >/dev/null 2>&1 || die "sudo is required to control wox.service"
-  exec sudo systemctl "$@" wox.service
+  case "$service_scope" in
+    user)
+      exec systemctl --user "$@" wox.service
+      ;;
+    system)
+      if [[ "$(id -u)" -eq 0 ]]; then
+        exec systemctl "$@" wox.service
+      fi
+      command -v sudo >/dev/null 2>&1 || die "sudo is required to control the system-wide wox.service"
+      exec sudo systemctl "$@" wox.service
+      ;;
+    none)
+      die "this wox install is not managed by systemd"
+      ;;
+    *)
+      die "unknown service scope '$service_scope'; reinstall wox"
+      ;;
+  esac
 }
 
 show_help() {
@@ -83,14 +103,14 @@ Commands:
   version           Print the installed version
   help              Show this help
 
-With a user-local install, running `wox` without a command starts the server.
-With a systemd install, running `wox` without a command shows service status.
+Without a configured service, running `wox` starts the server in the foreground.
+With a systemd user or system service, running `wox` shows service status.
 EOF
 }
 
 command_name="${1:-}"
 if [[ -z "$command_name" ]]; then
-  if [[ "$install_mode" == "systemd" ]]; then
+  if [[ "$service_scope" != "none" ]]; then
     command_name="status"
   else
     command_name="serve"
@@ -126,15 +146,19 @@ case "$command_name" in
     systemctl_command restart
     ;;
   status)
-    if [[ "$install_mode" == "systemd" ]]; then
-      exec systemctl status --no-pager wox.service
+    if [[ "$service_scope" != "none" ]]; then
+      systemctl_command status --no-pager
     fi
     "$node_bin" --env-file="$config_file" -e \
       'const p=process.env.WOX_PORT||"3000"; fetch(`http://127.0.0.1:${p}/api/health`).then(async r=>{console.log(JSON.stringify(await r.json(),null,2));process.exit(r.ok?0:1)}).catch(e=>{console.error(`wox is not reachable: ${e.message}`);process.exit(1)})'
     ;;
   logs)
-    [[ "$install_mode" == "systemd" ]] || die "logs are written to the foreground terminal for this install"
-    exec journalctl -u wox.service -f
+    case "$service_scope" in
+      user) exec journalctl --user -u wox.service -f ;;
+      system) exec journalctl -u wox.service -f ;;
+      none) die "logs are written to the foreground terminal for this install" ;;
+      *) die "unknown service scope '$service_scope'; reinstall wox" ;;
+    esac
     ;;
   config)
     printf '%s\n' "$config_file"
